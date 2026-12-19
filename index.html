@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Food age scanner (live camera)</title>
+<meta name="claude:search" content="A playful handheld food scanner for kids. Pick the food, take a photo, and a laser scan reveals how old the food is, like a sci-fi tricorder or barcode gun. Bright yellow gadget housing with a screen, scan line and beeps.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#2b6fd6,#0d2350);--body:#ffd23f;--edge:#e0a800;--screen:#0e1a14;--glow:#5cff9d;--red:#ff3b30;--ink:#1a1a1a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:17px/1.4 Fredoka,system-ui,sans-serif;display:grid;place-items:center;padding:16px;overflow-x:clip}
+button,label.btn{font:inherit;cursor:pointer;border:0;min-height:48px;border-radius:14px}
+button:focus-visible,label.btn:focus-within{outline:3px solid #fff;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.dev{width:min(440px,100%);background:var(--body);border:4px solid var(--edge);border-radius:36px;padding:18px 18px 22px;box-shadow:0 14px 0 var(--edge),0 24px 40px #0006}
+.top{display:flex;justify-content:space-between;align-items:center;padding:0 6px 12px}
+.top h1{margin:0;font-size:26px;line-height:1.05;font-weight:700}
+.led{width:16px;height:16px;border-radius:50%;background:#555;box-shadow:inset 0 -2px 0 #0004}
+.led.on{background:var(--red);box-shadow:0 0 12px var(--red);animation:blink .3s infinite alternate}
+@keyframes blink{to{opacity:.3}}
+.scr{position:relative;aspect-ratio:4/3.4;background:var(--screen);border:6px solid #222;border-radius:20px;overflow:hidden;color:var(--glow)}
+.scr video,.scr img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.85}
+.grid{position:absolute;inset:0;background-image:linear-gradient(#5cff9d22 1px,transparent 1px),linear-gradient(90deg,#5cff9d22 1px,transparent 1px);background-size:24px 24px}
+.corner{position:absolute;width:34px;height:34px;border:4px solid var(--glow)}
+.c1{top:14px;left:14px;border-right:0;border-bottom:0}.c2{top:14px;right:14px;border-left:0;border-bottom:0}.c3{bottom:14px;left:14px;border-right:0;border-top:0}.c4{bottom:14px;right:14px;border-left:0;border-top:0}
+.laser{position:absolute;left:0;right:0;height:4px;background:var(--red);box-shadow:0 0 16px 4px var(--red);top:10%;display:none}
+.scanning .laser{display:block;animation:sweep 1s ease-in-out infinite alternate}
+@keyframes sweep{to{top:88%}}
+.msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;font-size:20px;text-shadow:0 0 8px #000}
+.res{position:absolute;inset:0;background:#0e1a14ee;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px;gap:4px}
+.res.show{display:flex;animation:pop .35s ease-out}
+@keyframes pop{from{transform:scale(.6);opacity:0}}
+.res .big{font-size:clamp(34px,11vw,52px);line-height:1.05;font-weight:700;color:#fff}
+.res .lab{font-size:15px;opacity:.85}
+.res .verdict{margin-top:8px;padding:6px 14px;border-radius:999px;font-weight:700;font-size:18px}
+.ok{background:var(--glow);color:#06210f}.old{background:var(--red);color:#fff}
+.res .note{font-size:16px;color:#d8ffe6;max-width:30ch;margin-top:6px}
+.bar{height:10px;background:#ffffff22;border-radius:6px;overflow:hidden;width:80%;margin-top:6px;display:none}
+.bar i{display:block;height:100%;width:0;background:var(--glow)}
+.scanning .bar{display:block}
+</style>
+<main class="dev">
+  <div class="top"><h1>Food age scanner</h1><span class="led" id="led"></span></div>
+  <div class="scr" id="scr">
+    <video id="vid" autoplay playsinline muted hidden></video>
+    <img id="pic" alt="" hidden>
+    <div class="grid"></div>
+    <span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>
+    <div class="laser"></div>
+    <div class="msg" id="msg"><div><div id="mtext">Tap START CAMERA</div><div class="bar" style="margin-inline:auto"><i id="prog"></i></div></div></div>
+    <div class="res" id="res">
+      <div class="lab" id="rname">PIZZA</div>
+      <div class="lab">Age detected</div>
+      <div class="big" id="rage">5 minutes</div>
+      <div class="verdict" id="rverd">FRESH</div>
+      <div class="note" id="rnote"></div>
+    </div>
+  </div>
+</main>
+
+<style>
+.ctl{margin-top:18px;display:grid;gap:14px}
+.foods{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.foods button{min-height:44px;padding:6px 14px;background:#fff7d1;border:3px solid var(--edge);font-size:16px}
+.foods button[aria-pressed=true]{background:var(--ink);color:var(--body);border-color:var(--ink)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px}
+.btn{display:grid;place-items:center;background:#fff7d1;border:3px solid var(--edge);font-weight:700}
+.go{background:var(--red);color:#fff;font-size:26px;font-weight:700;box-shadow:0 6px 0 #a51d16;letter-spacing:.02em}
+.go:active{transform:translateY(4px);box-shadow:0 2px 0 #a51d16}
+.go:disabled{opacity:.6}
+.tip{font-size:14px;text-align:center;color:#5a4500;margin:0}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+</style>
+<section class="ctl dev" style="box-shadow:none;margin-top:14px;padding:14px">
+  <div class="foods" id="foods" role="group" aria-label="Food to scan"></div>
+  <div class="row">
+    <button class="btn" id="startcam" type="button">📷 Start camera</button>
+    <label class="btn" for="cam" id="camlab" hidden>📷 Photo<input id="cam" type="file" accept="image/*" capture="environment"></label>
+    <button class="go" id="go">SCAN</button>
+  </div>
+  <p class="tip">Grown-ups: tap the food first, point the camera at it and press SCAN.</p>
+</section>
+
+<script>
+{
+const F=[
+ {n:'Pizza',age:'5 minutes',ok:1,note:'Super fresh! Straight out of the oven. Safe to eat — yum!'},
+ {n:'Potato',age:'10,000 years',ok:0,note:'Ancient spud! Probably dug up by a woolly mammoth.'},
+ {n:'Veggies',age:'2 minutes',ok:1,note:'Freshly picked! Power-up food. Eat for super strength.'},
+ {n:'Chicken',age:'8 minutes',ok:1,note:'Perfectly fresh and ready to munch.'},
+ {n:'Pasta',age:'6 minutes',ok:1,note:'Fresh and fully approved by the scanner.'},
+ {n:'Ice cream',age:'1 minute',ok:1,note:'Brand new! Eat it before it melts.'}
+];
+let sel=0,busy=false,ctx;
+const $=i=>document.getElementById(i),foods=$('foods'),scr=$('scr'),res=$('res');
+const draw=()=>{foods.innerHTML=F.map((f,i)=>`<button type="button" data-i="${i}" aria-pressed="${i===sel}">${f.n}</button>`).join('')};
+draw();
+foods.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;sel=+b.dataset.i;draw();res.classList.remove('show')});
+$('cam').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const p=$('pic');p.src=URL.createObjectURL(f);p.hidden=false;res.classList.remove('show');$('mtext').textContent='Food locked on! Press SCAN'});
+const startCam=async()=>{
+ try{const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+  const v=$('vid');v.srcObject=st;v.hidden=false;$('pic').hidden=true;$('startcam').hidden=true;$('mtext').textContent='Point at food and press SCAN'}
+ catch(e){$('startcam').hidden=true;$('camlab').hidden=false;$('mtext').textContent='Camera blocked. Use the Photo button instead'}};
+$('startcam').addEventListener('click',startCam);
+if(!navigator.mediaDevices?.getUserMedia){$('startcam').hidden=true;$('camlab').hidden=false}
+const beep=(fq,t,d=.08)=>{try{const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=fq;o.type='square';g.gain.value=.06;o.connect(g).connect(ctx.destination);o.start(ctx.currentTime+t);o.stop(ctx.currentTime+t+d)}catch(e){}};
+const steps=['Scanning…','Reading food molecules…','Counting crumbs…','Checking the time machine…'];
+$('go').addEventListener('click',()=>{
+ if(busy)return;busy=true;$('go').disabled=true;
+ try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();ctx.resume()}catch(e){}
+ res.classList.remove('show');scr.classList.add('scanning');$('led').classList.add('on');
+ const T=3200,t0=performance.now();let k=-1;
+ for(let i=0;i<12;i++)beep(700+(i%2)*300,i*.26);
+ const tick=now=>{const p=Math.min(1,(now-t0)/T);$('prog').style.width=p*100+'%';const s=Math.min(steps.length-1,Math.floor(p*steps.length));if(s!==k){k=s;$('mtext').textContent=steps[s]}
+  if(p<1)return requestAnimationFrame(tick);
+  scr.classList.remove('scanning');$('led').classList.remove('on');
+  const f=F[sel];$('rname').textContent=f.n.toUpperCase();$('rage').textContent=f.age+' old';
+  const v=$('rverd');v.textContent=f.ok?'✓ FRESH':'⚠ ANCIENT';v.className='verdict '+(f.ok?'ok':'old');
+  $('rnote').textContent=f.note;res.classList.add('show');$('mtext').textContent='Point at food and press SCAN';
+  if(f.ok){beep(880,0,.1);beep(1320,.12,.25)}else{beep(300,0,.3);beep(200,.32,.45)}
+  busy=false;$('go').disabled=false};
+ requestAnimationFrame(tick);
+});
+scr.addEventListener('click',()=>res.classList.remove('show'));
+}
+</script>
+</body>
+</html>
