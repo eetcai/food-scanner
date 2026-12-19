@@ -16,6 +16,8 @@ button,label.btn{font:inherit;cursor:pointer;border:0;min-height:48px;border-rad
 button:focus-visible,label.btn:focus-within{outline:3px solid #fff;outline-offset:3px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
 </head>
 <body>
 <style>
@@ -85,12 +87,13 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <label class="btn" for="cam" id="camlab" hidden>📷 Photo<input id="cam" type="file" accept="image/*" capture="environment"></label>
     <button class="go" id="go">SCAN</button>
   </div>
-  <p class="tip">Grown-ups: tap the food first, point the camera at it and press SCAN.</p>
+  <p class="tip">Grown-ups: leave 🤖 Auto on and the scanner guesses the food, or tap a food to pick it yourself. Point the camera and press SCAN.</p>
 </section>
 
 <script>
 {
 const F=[
+ {n:'Auto',auto:1},
  {n:'Pizza',age:'5 minutes',ok:1,note:'Super fresh! Straight out of the oven. Safe to eat — yum!'},
  {n:'Potato',age:'10,000 years',ok:0,note:'Ancient spud! Probably dug up by a woolly mammoth.'},
  {n:'Veggies',age:'2 minutes',ok:1,note:'Freshly picked! Power-up food. Eat for super strength.'},
@@ -98,32 +101,75 @@ const F=[
  {n:'Pasta',age:'6 minutes',ok:1,note:'Fresh and fully approved by the scanner.'},
  {n:'Ice cream',age:'1 minute',ok:1,note:'Brand new! Eat it before it melts.'}
 ];
-let sel=0,busy=false,ctx;
+// What the camera brain can recognise. k = words from the model's labels.
+const D=[
+ {k:['pizza'],n:'Pizza',age:'5 minutes',ok:1,note:'Super fresh! Straight out of the oven. Safe to eat — yum!'},
+ {k:['mashed potato'],n:'Potato',age:'10,000 years',ok:0,note:'Ancient spud! Probably dug up by a woolly mammoth.'},
+ {k:['broccoli','cauliflower','cucumber','zucchini','bell pepper','head cabbage','artichoke','mushroom','corn','acorn squash','butternut squash','spaghetti squash','cardoon'],n:'Veggies',age:'2 minutes',ok:1,note:'Freshly picked! Power-up food. Eat for super strength.'},
+ {k:['carbonara'],n:'Pasta',age:'6 minutes',ok:1,note:'Fresh and fully approved by the scanner.'},
+ {k:['ice cream','ice lolly'],n:'Ice cream',age:'1 minute',ok:1,note:'Brand new! Eat it before it melts.'},
+ {k:['banana'],n:'Banana',age:'3 days',ok:1,note:'Monkey approved! Perfectly ripe.'},
+ {k:['granny smith'],n:'Apple',age:'1 week',ok:1,note:'Crunchy and fresh. Keeps the doctor away!'},
+ {k:['orange','lemon'],n:'Citrus',age:'4 days',ok:1,note:'Full of sunshine juice. Fresh!'},
+ {k:['strawberry'],n:'Strawberry',age:'2 days',ok:1,note:'Sweet, red and super fresh.'},
+ {k:['pineapple'],n:'Pineapple',age:'5 days',ok:1,note:'Spiky on the outside, yummy on the inside.'},
+ {k:['pomegranate','fig','jackfruit','custard apple'],n:'Fruit',age:'3 days',ok:1,note:'Fancy fruit detected. Fresh!'},
+ {k:['cheeseburger'],n:'Burger',age:'3 minutes',ok:1,note:'Hot off the grill. Approved!'},
+ {k:['hotdog','hot dog'],n:'Hot dog',age:'200 years',ok:0,note:'Whoa! This sausage was cooked by pirates.'},
+ {k:['french loaf','bagel','pretzel','dough'],n:'Bread',age:'1 hour',ok:1,note:'Warm from the bakery. Fresh!'},
+ {k:['trifle','chocolate sauce'],n:'Dessert',age:'10 minutes',ok:1,note:'Sweet treat detected. Fresh!'},
+ {k:['burrito'],n:'Burrito',age:'7 minutes',ok:1,note:'Wrapped up and fresh.'},
+ {k:['guacamole'],n:'Guacamole',age:'5 minutes',ok:1,note:'Green, fresh and dippable.'},
+ {k:['potpie','meat loaf','hot pot','consomme'],n:'Dinner',age:'20 minutes',ok:1,note:'Home-cooked and fresh. Eat up!'},
+ {k:['espresso','eggnog'],n:'Grown-up drink',age:'85 years',ok:0,note:'Ancient grown-up juice. Not for kids!'}
+];
+let sel=0,busy=false,ctx,model=null,loading=null;
 const $=i=>document.getElementById(i),foods=$('foods'),scr=$('scr'),res=$('res');
-const draw=()=>{foods.innerHTML=F.map((f,i)=>`<button type="button" data-i="${i}" aria-pressed="${i===sel}">${f.n}</button>`).join('')};
+const draw=()=>{foods.innerHTML=F.map((f,i)=>`<button type="button" data-i="${i}" aria-pressed="${i===sel}">${f.auto?'🤖 ':''}${f.n}</button>`).join('')};
 draw();
+const loadModel=()=>loading||(loading=(async()=>{
+ try{if(!window.mobilenet)throw 0;model=await mobilenet.load({version:2,alpha:1.0})}catch(e){model=null}
+ return model})());
 foods.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;sel=+b.dataset.i;draw();res.classList.remove('show')});
-$('cam').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const p=$('pic');p.src=URL.createObjectURL(f);p.hidden=false;res.classList.remove('show');$('mtext').textContent='Food locked on! Press SCAN'});
+$('cam').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const p=$('pic');p.src=URL.createObjectURL(f);p.hidden=false;$('vid').hidden=true;res.classList.remove('show');$('mtext').textContent='Food locked on! Press SCAN'});
 const startCam=async()=>{
  try{const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
   const v=$('vid');v.srcObject=st;v.hidden=false;$('pic').hidden=true;$('startcam').hidden=true;$('mtext').textContent='Point at food and press SCAN'}
  catch(e){$('startcam').hidden=true;$('camlab').hidden=false;$('mtext').textContent='Camera blocked. Use the Photo button instead'}};
-$('startcam').addEventListener('click',startCam);
+$('startcam').addEventListener('click',()=>{loadModel();startCam()});
 if(!navigator.mediaDevices?.getUserMedia){$('startcam').hidden=true;$('camlab').hidden=false}
+loadModel();
+const source=()=>{const v=$('vid'),p=$('pic');
+ if(!v.hidden&&v.readyState>=2)return v;
+ if(!p.hidden&&p.complete&&p.naturalWidth)return p;
+ return null};
+const nice=s=>s.split(',')[0].replace(/^./,c=>c.toUpperCase());
+const detect=async()=>{
+ const el=source();if(!el)return{err:'No picture! Start the camera or add a photo first.'};
+ const m=await loadModel();if(!m)return{err:'Scanner brain didn’t load. Check the internet, or tap a food instead.'};
+ let r;try{r=await m.classify(el,5)}catch(e){return{err:'Scan glitch! Try again.'}}
+ for(const p of r){if(p.probability<0.05)continue;const lab=p.className.toLowerCase();
+  const syn=lab.split(',').map(x=>x.trim());const hit=D.find(d=>d.k.some(k=>syn.includes(k)));if(hit)return hit}
+ const top=r[0]?nice(r[0].className):'mystery thing';
+ return{n:'Not food!',age:'',ok:0,nf:1,note:`Looks like a ${top.toLowerCase()}. Do NOT eat that!`}};
 const beep=(fq,t,d=.08)=>{try{const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=fq;o.type='square';g.gain.value=.06;o.connect(g).connect(ctx.destination);o.start(ctx.currentTime+t);o.stop(ctx.currentTime+t+d)}catch(e){}};
 const steps=['Scanning…','Reading food molecules…','Counting crumbs…','Checking the time machine…'];
 $('go').addEventListener('click',()=>{
  if(busy)return;busy=true;$('go').disabled=true;
  try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();ctx.resume()}catch(e){}
  res.classList.remove('show');scr.classList.add('scanning');$('led').classList.add('on');
+ const auto=F[sel].auto,found=auto?detect():Promise.resolve(F[sel]);
  const T=3200,t0=performance.now();let k=-1;
  for(let i=0;i<12;i++)beep(700+(i%2)*300,i*.26);
- const tick=now=>{const p=Math.min(1,(now-t0)/T);$('prog').style.width=p*100+'%';const s=Math.min(steps.length-1,Math.floor(p*steps.length));if(s!==k){k=s;$('mtext').textContent=steps[s]}
+ const tick=async now=>{const p=Math.min(1,(now-t0)/T);$('prog').style.width=p*100+'%';const s=Math.min(steps.length-1,Math.floor(p*steps.length));if(s!==k){k=s;$('mtext').textContent=steps[s]}
   if(p<1)return requestAnimationFrame(tick);
+  const f=await found;
   scr.classList.remove('scanning');$('led').classList.remove('on');
-  const f=F[sel];$('rname').textContent=f.n.toUpperCase();$('rage').textContent=f.age+' old';
-  const v=$('rverd');v.textContent=f.ok?'✓ FRESH':'⚠ ANCIENT';v.className='verdict '+(f.ok?'ok':'old');
-  $('rnote').textContent=f.note;res.classList.add('show');$('mtext').textContent='Point at food and press SCAN';
+  const v=$('rverd');
+  if(f.err){$('rname').textContent='SCAN FAILED';$('rage').textContent='???';v.textContent='⚠ TRY AGAIN';v.className='verdict old';$('rnote').textContent=f.err}
+  else{$('rname').textContent=f.n.toUpperCase();$('rage').textContent=f.nf?'Not food':f.age+' old';
+   v.textContent=f.nf?'⚠ NOT FOOD':f.ok?'✓ FRESH':'⚠ ANCIENT';v.className='verdict '+(f.ok?'ok':'old');$('rnote').textContent=f.note}
+  res.classList.add('show');$('mtext').textContent='Point at food and press SCAN';
   if(f.ok){beep(880,0,.1);beep(1320,.12,.25)}else{beep(300,0,.3);beep(200,.32,.45)}
   busy=false;$('go').disabled=false};
  requestAnimationFrame(tick);
